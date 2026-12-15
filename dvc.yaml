@@ -9,6 +9,9 @@ stages:
       - data/processed/Hayao/smooth
   train_hayao:
     cmd: python -m src.models.train --style Hayao
+    # Hyperparamètres suivis : les modifier dans params.yaml rend l'étape à refaire.
+    params:
+      - train
     deps:
       - src/models/train.py
       - src/models/architecture.py
@@ -18,6 +21,8 @@ stages:
       - checkpoints/hayao/generator.pt
   evaluate_hayao:
     cmd: python -m src.models.evaluate --style Hayao --checkpoint checkpoints/hayao/generator.pt
+    params:
+      - evaluate.size
     deps:
       - src/models/evaluate.py
       - checkpoints/hayao/generator.pt

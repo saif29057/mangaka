@@ -19,14 +19,78 @@ docker compose up --build
 
 | Service  | Adresse                      |
 |----------|------------------------------|
-| Frontend | http://localhost:3000        |
-| API      | http://localhost:8000/docs   |
-| MLflow   | http://localhost:5000        |
+| Frontend   | http://localhost:3000                          |
+| API        | http://localhost:8000/docs (métriques : `/metrics`) |
+| MLflow     | http://localhost:5000                          |
+| Grafana    | http://localhost:3001/d/mangaka/mangaka (admin / admin) |
+| Prometheus | http://localhost:9090/targets                  |
+| Prefect    | http://localhost:4200 (lancé à part, voir plus bas) |
 
 Les modèles entraînés sont versionnés par DVC : récupérez-les avec `dvc pull` (ou `dvc checkout`
 sur la machine qui les a produits) avant `docker compose up`. Sans `models/hayao.onnx` et
 `models/shinkai.onnx`, l'API utilise un **modèle factice** (filtre cartoon) ; l'interface
 indique « factice » ou « ONNX » pour chaque style.
+
+## Chaîne MLOps
+
+| Étape | Outil | Où regarder |
+|-------|-------|-------------|
+| Versioning du code | Git (branches `main`, `develop`) | historique GitHub |
+| Versioning des données et modèles | DVC + remote local | `data/raw.dvc`, `models/*.onnx.dvc`, `dvc.yaml`, `params.yaml` |
+| Expériences | MLflow (paramètres, métriques, artefacts) | http://localhost:5000, expérience `anime-style-transfer` |
+| Model Registry | MLflow (stages + alias) | `anime-animegan-hayao`, `anime-animegan-shinkai` ; `src/models/registry.py` |
+| Orchestration | Prefect (retries, hooks d'échec) | `flows/pipeline_flow.py`, http://localhost:4200 |
+| CI | GitHub Actions | `.github/workflows/ci-tests.yml`, `docker-build.yml` |
+| CD | GitHub Actions -> GHCR | `.github/workflows/cd.yml` |
+| CT | Prefect : contrôle qualité + exécution hebdomadaire | deployment `ct-hebdomadaire` |
+| Monitoring système | Prometheus + Grafana | `/metrics`, dashboard « Mangaka » |
+| Monitoring modèle | dérive (test de Kolmogorov-Smirnov) | `monitoring/drift.py`, MLflow `monitoring-derive` |
+
+### Données et hyperparamètres (DVC)
+
+```bash
+dvc remote list          # local-storage -> C:\Users\DELL\Desktop\dvc-storage (remote par défaut)
+dvc pull                 # récupère données, checkpoints et modèles ONNX
+dvc push                 # envoie les nouvelles versions
+dvc dag                  # prepare_hayao -> train_hayao -> evaluate_hayao
+dvc status               # étapes à refaire (code, données ou params.yaml modifiés)
+```
+
+Les hyperparamètres sont dans `params.yaml` (sections `train`, `train_cyclegan`, `evaluate`) :
+les scripts les lisent comme valeurs par défaut (`src/utils/params.py`) et DVC les suit
+(`params:` dans `dvc.yaml`). Un argument en ligne de commande reste prioritaire.
+
+### Orchestration et Continuous Training (Prefect)
+
+```bash
+prefect server start                               # interface sur http://localhost:4200
+python -m flows.pipeline_flow                      # exécution normale
+python -m flows.pipeline_flow --simuler-echec      # 1re tentative en échec -> retry automatique
+python -m flows.pipeline_flow --serve              # CT planifié chaque lundi à 3 h (cron 0 3 * * 1)
+```
+
+Le flow `mangaka-pipeline` enchaîne : contrôle des données (présence, anti-fuite MD5
+entre test et entraînement) -> évaluation des 3 modèles ONNX (écart à la photo, latence) ->
+dérive des données -> contrôle qualité. Chaque seuil franchi produit l'alerte
+« RÉENTRAÎNEMENT NÉCESSAIRE » (déclencheur du CT). Les tâches ont `retries=2` et des hooks
+`on_failure` ; chaque exécution est journalisée dans MLflow (expérience `pipeline-prefect`).
+
+### Monitoring
+
+- **Système** : l'API expose `/metrics` (prédictions par style et statut, latence d'inférence,
+  erreurs HTTP, CPU et mémoire du processus). Prometheus collecte toutes les 5 s ; Grafana
+  affiche le dashboard « Mangaka » (provisionné depuis `monitoring/grafana/`).
+- **Modèle** : `python -m monitoring.drift` compare luminance, saturation et contraste des
+  photos entrantes à celles de l'entraînement (test KS) ; rapport dans `monitoring/reports/`
+  et run MLflow dans l'expérience `monitoring-derive`.
+
+### CI / CD
+
+- **CI** (`ci-tests.yml`, à chaque push et pull request) : flake8, black, pytest (backend),
+  eslint et build (frontend) ; `docker-build.yml` construit les images et teste `/health`.
+- **CD** (`cd.yml`, après une CI verte sur `develop` ou `main`) : build des images, smoke test
+  de l'API, puis publication sur GHCR : `ghcr.io/saif29057/mangaka-backend` et
+  `mangaka-frontend` (tags = hash du commit et `latest`).
 
 ## API
 
@@ -70,7 +134,7 @@ pip install -r requirements-train.txt
 dvc init
 # Télécharger le dataset AnimeGAN dans data/raw (voir data/README.md), puis :
 dvc add data/raw && git add data/raw.dvc data/.gitignore
-dvc remote add -d storage gdrive://<ID_DU_DOSSIER>   # ou un dossier local / S3
+dvc remote add -d local-storage C:\Users\DELL\Desktop\dvc-storage   # remote utilisé (ou S3, gdrive)
 dvc push
 
 python -m src.data.dataset --style Hayao             # lissage des contours
@@ -96,7 +160,10 @@ Le backend attend, pour chaque style, `models/<style>.onnx` avec une entrée `fl
 ## Arborescence
 
 ```
-.github/workflows/   ci-tests.yml (lint + pytest + build front), docker-build.yml
+.github/workflows/   ci-tests.yml (lint + pytest + build front), docker-build.yml, cd.yml (GHCR)
+flows/               pipeline_flow.py (orchestration Prefect, retries, CT)
+monitoring/          drift.py (dérive, test KS), prometheus/, grafana/ (dashboard), reports/
+params.yaml          hyperparamètres (suivis par DVC)
 data/                versionné par DVC
 src/data/            dataset.py (dataset non apparié, lissage des contours)
 src/models/          architecture.py, train.py, train_cyclegan.py, evaluate.py (FID, LPIPS, IS,
@@ -107,7 +174,7 @@ src/utils/           visualization.py (grilles avant/après ; tient lieu de grad
 backend/             FastAPI : app/main.py, schemas.py, inference.py, tests/test_api.py
 frontend/            React + Tailwind : Dropzone, Webcam, StyleSelector, StyleSliders,
                      BeforeAfterSlider, LatencyBadge
-docker-compose.yml   backend + frontend + MLflow
+docker-compose.yml   backend + frontend + MLflow + Prometheus + Grafana
 dvc.yaml             pipeline prepare -> train -> evaluate
 ```
 

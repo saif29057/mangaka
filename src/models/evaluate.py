@@ -34,6 +34,7 @@ from torch.utils.data import DataLoader
 
 from src.data.dataset import PhotoDataset
 from src.models.architecture import AnimeGenerator, ResnetGenerator
+from src.utils.params import load_params
 
 ARCHITECTURES = {"animegan": AnimeGenerator, "cyclegan": ResnetGenerator}
 
@@ -163,6 +164,8 @@ def main() -> None:
     parser.add_argument("--register", action="store_true", help="Model Registry MLflow")
     parser.add_argument("--stage", default="Staging", choices=["Staging", "Production"])
     parser.add_argument("--experiment", default="anime-style-transfer")
+    # Valeurs par défaut lues dans params.yaml (section evaluate).
+    parser.set_defaults(**load_params("evaluate"))
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

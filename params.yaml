@@ -1,0 +1,27 @@
+# Hyperparamètres du projet (lus par les scripts comme valeurs par défaut, et suivis par DVC).
+# Un argument passé en ligne de commande reste prioritaire, par ex. --epochs 5.
+# Modifier une valeur ici rend l'étape DVC correspondante « à refaire » (dvc status / dvc repro).
+
+train:            # AnimeGAN : src/models/train.py
+  size: 256
+  batch_size: 8
+  epochs: 30
+  init_epochs: 2        # époques de pré-entraînement (perte de contenu seule)
+  lr_g: 0.0002
+  lr_d: 0.0004
+  w_adv: 1.0            # poids adverse (trop faible : le style reste léger, cf. rapport)
+  w_con: 1.5            # poids de contenu (VGG)
+  w_gram: 3.0           # poids de style (matrices de Gram)
+  w_col: 10.0           # poids de couleur (YUV)
+
+train_cyclegan:   # baseline CycleGAN : src/models/train_cyclegan.py
+  size: 128
+  batch_size: 4
+  epochs: 20
+  decay_epoch: 10       # début de la baisse linéaire du learning rate
+  lr: 0.0002
+  w_cycle: 10.0
+  w_identity: 5.0
+
+evaluate:         # évaluation et export ONNX : src/models/evaluate.py
+  size: 256

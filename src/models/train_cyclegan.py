@@ -28,6 +28,7 @@ from torch.utils.data import DataLoader
 
 from src.data.dataset import AnimeDataset
 from src.models.architecture import PatchDiscriminator, ResnetGenerator
+from src.utils.params import load_params
 from src.utils.visualization import comparison_grid
 
 
@@ -79,6 +80,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=0, help="Limite par époque (debug)")
     parser.add_argument("--experiment", default="anime-style-transfer")
+    # Valeurs par défaut lues dans params.yaml (section train_cyclegan).
+    parser.set_defaults(**load_params("train_cyclegan"))
     return parser.parse_args()
 
 

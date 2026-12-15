@@ -33,6 +33,7 @@ from torchvision.models import VGG19_Weights, vgg19
 
 from src.data.dataset import AnimeDataset
 from src.models.architecture import AnimeGenerator, PatchDiscriminator
+from src.utils.params import load_params
 from src.utils.visualization import comparison_grid
 
 
@@ -100,6 +101,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--resume", default="", help="Poids d'un générateur déjà entraîné (fine-tuning)"
     )
+    # Valeurs par défaut lues dans params.yaml (section train) ; la ligne de commande prime.
+    parser.set_defaults(**load_params("train"))
     return parser.parse_args()
 
 
