@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-15T10:07:23",
+  "n_reference": 200,
+  "n_production": 100,
+  "alpha": 0.01,
+  "lots": {
+    "controle": {
+      "luminance": {
+        "ks_stat": 0.12,
+        "p_value": 0.2853697742641565,
+        "moyenne_reference": 0.4071,
+        "moyenne_production": 0.4276,
+        "derive": false
+      },
+      "saturation": {
+        "ks_stat": 0.1,
+        "p_value": 0.5082964140925988,
+        "moyenne_reference": 0.3984,
+        "moyenne_production": 0.3617,
+        "derive": false
+      },
+      "contraste": {
+        "ks_stat": 0.14,
+        "p_value": 0.14215288788521127,
+        "moyenne_reference": 0.1947,
+        "moyenne_production": 0.1978,
+        "derive": false
+      }
+    },
+    "test": {
+      "luminance": {
+        "ks_stat": 0.25,
+        "p_value": 0.00042774613365826643,
+        "moyenne_reference": 0.4071,
+        "moyenne_production": 0.4714,
+        "derive": true
+      },
+      "saturation": {
+        "ks_stat": 0.53,
+        "p_value": 1.4208265936372827e-17,
+        "moyenne_reference": 0.3984,
+        "moyenne_production": 0.2213,
+        "derive": true
+      },
+      "contraste": {
+        "ks_stat": 0.345,
+        "p_value": 1.7887966227336034e-07,
+        "moyenne_reference": 0.1947,
+        "moyenne_production": 0.2334,
+        "derive": true
+      }
+    },
+    "assombri": {
+      "luminance": {
+        "ks_stat": 0.795,
+        "p_value": 1.3917147416318585e-42,
+        "moyenne_reference": 0.4071,
+        "moyenne_production": 0.2079,
+        "derive": true
+      },
+      "saturation": {
+        "ks_stat": 0.68,
+        "p_value": 7.664473663862272e-30,
+        "moyenne_reference": 0.3984,
+        "moyenne_production": 0.1979,
+        "derive": true
+      },
+      "contraste": {
+        "ks_stat": 0.79,
+        "p_value": 5.954581144545361e-42,
+        "moyenne_reference": 0.1947,
+        "moyenne_production": 0.1043,
+        "derive": true
+      }
+    }
+  },
+  "derive_detectee": {
+    "controle": false,
+    "test": true,
+    "assombri": true
+  }
+}

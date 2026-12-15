@@ -11,3 +11,5 @@ onnxruntime>=1.18
 torchmetrics[image]>=1.4
 lpips>=0.1.4
 tqdm>=4.66
+scipy>=1.11  # monitoring : test de Kolmogorov-Smirnov (monitoring/drift.py)
+prefect>=3.0  # orchestration : flows/pipeline_flow.py
