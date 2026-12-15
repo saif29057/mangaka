@@ -1,4 +1,4 @@
-"""API FastAPI : transfert de style anime (photo -> Hayao / Shinkai)."""
+"""API FastAPI : transfert de style anime (photo -> Hayao / Shinkai / baseline CycleGAN)."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Anime Style Transfer API",
-    description="Transforme une photo en image de style anime (Hayao, Shinkai).",
+    description="Transforme une photo en image de style anime (Hayao, Shinkai, CycleGAN).",
     version=MODEL_VERSION,
     lifespan=lifespan,
 )
@@ -73,7 +73,10 @@ MIX_FORM = Form(
     None,
     ge=0.0,
     le=1.0,
-    description="Interpolation des poids Hayao -> Shinkai (0 à 1). Remplace style si fourni.",
+    description=(
+        "Interpolation des poids Hayao -> Shinkai (0 à 1). Remplace style si fourni ;"
+        " ignoré avec le style cyclegan (architecture différente)."
+    ),
 )
 INTENSITY_FORM = Form(
     1.0,
@@ -129,7 +132,10 @@ async def model_metadata() -> ModelMetadata:
     ]
     return ModelMetadata(
         name="anime-style-transfer",
-        architecture="AnimeGAN (générateur feed-forward, un modèle par style)",
+        architecture=(
+            "AnimeGAN (générateur feed-forward, un modèle par style)"
+            " + baseline CycleGAN (générateur ResNet, Hayao)"
+        ),
         version=MODEL_VERSION,
         input_size=MAX_SIDE,
         metrics=load_metrics(),
@@ -153,7 +159,7 @@ async def predict(
 ) -> PredictionResponse:
     """Reçoit une image, applique le style et retourne le résultat en JSON."""
     _, output, latency_ms = await run_inference(file, style, mix, intensity)
-    applied_mix = round(mix * 10) / 10 if mix is not None and engine.can_mix else None
+    applied_mix = round(mix * 10) / 10 if engine.applies_mix(style, mix) else None
     return PredictionResponse(
         style=style,
         engine=engine.engine_for(style),

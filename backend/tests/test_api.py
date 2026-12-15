@@ -48,12 +48,13 @@ def test_metadata(client):
     response = client.get("/model/metadata")
     assert response.status_code == 200
     body = response.json()
-    assert body["classes"] == ["hayao", "shinkai"]
+    assert body["classes"] == ["hayao", "shinkai", "cyclegan"]
     assert {"fid", "lpips"} <= set(body["metrics"])
     assert all(s["engine"] in {"onnx", "dummy"} for s in body["styles"])
+    assert [s["name"] for s in body["styles"]] == body["classes"]
 
 
-@pytest.mark.parametrize("style", ["hayao", "shinkai"])
+@pytest.mark.parametrize("style", ["hayao", "shinkai", "cyclegan"])
 def test_predict_returns_image(client, style):
     files = {"file": ("photo.jpg", make_image_bytes(), "image/jpeg")}
     response = client.post("/predict", files=files, data={"style": style})
@@ -219,6 +220,53 @@ def test_slider_values_are_validated(client, field, value):
     files = {"file": ("photo.jpg", make_image_bytes(), "image/jpeg")}
     response = client.post("/predict", files=files, data={field: value})
     assert response.status_code == 422
+
+
+def test_cyclegan_loads_its_own_file_and_stays_out_of_the_mix(tmp_path):
+    """cyclegan-hayao.onnx sert le style cyclegan ; mix ne s'applique jamais à ce style."""
+    save_scale_model(tmp_path / "hayao.onnx", 0.0)
+    save_scale_model(tmp_path / "shinkai.onnx", 2.0)
+    save_scale_model(tmp_path / "cyclegan-hayao.onnx", 1.0)  # identité
+    engine = StyleTransferEngine(models_dir=tmp_path)
+    engine.load()
+    assert engine.engine_for(Style.cyclegan) == "onnx"
+    assert engine.can_mix
+    assert not engine.applies_mix(Style.cyclegan, 0.5)
+
+    image = Image.new("RGB", (64, 64), (191, 64, 128))
+    output, _ = engine.stylize(image, Style.cyclegan, mix=0.0)
+    # mix = 0 aurait choisi Hayao (w = 0 -> gris) : l'identité CycleGAN garde l'image.
+    assert np.abs(np.asarray(output, dtype=int) - np.asarray(image, dtype=int)).max() <= 1
+    assert engine.mixed_sessions == {}
+
+
+def test_can_mix_does_not_need_cyclegan(tmp_path):
+    save_scale_model(tmp_path / "hayao.onnx", 0.0)
+    save_scale_model(tmp_path / "shinkai.onnx", 2.0)
+    engine = StyleTransferEngine(models_dir=tmp_path)
+    engine.load()
+    assert engine.engine_for(Style.cyclegan) == "dummy"
+    assert engine.can_mix
+
+
+def test_cyclegan_input_is_reduced_to_256(tmp_path):
+    """CycleGAN (entraîné en 128 px) reçoit au plus 256 px ; les autres styles 512."""
+    save_scale_model(tmp_path / "cyclegan-hayao.onnx", 1.0)
+    save_scale_model(tmp_path / "hayao.onnx", 1.0)
+    engine = StyleTransferEngine(models_dir=tmp_path)
+    engine.load()
+    image = Image.new("RGB", (1024, 768))
+    assert max(engine.stylize(image, Style.cyclegan)[0].size) == 256
+    assert max(engine.stylize(image, Style.hayao)[0].size) == 512
+
+
+def test_predict_ignores_mix_for_cyclegan(client, monkeypatch):
+    monkeypatch.setattr(type(main.engine), "can_mix", property(lambda _: True))
+    files = {"file": ("photo.jpg", make_image_bytes(), "image/jpeg")}
+    response = client.post("/predict", files=files, data={"style": "cyclegan", "mix": "0.5"})
+    assert response.status_code == 200
+    assert response.json()["style"] == "cyclegan"
+    assert response.json()["mix"] is None
 
 
 def test_predict_accepts_sliders(client):

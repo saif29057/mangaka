@@ -1,7 +1,8 @@
 """Wrapper d'inférence : charge un générateur ONNX par style.
 
 Contrat avec le Membre A (export ONNX) :
-  - fichier       : <MODELS_DIR>/<style>.onnx   (ex. models/hayao.onnx)
+  - fichier       : <MODELS_DIR>/<style>.onnx   (ex. models/hayao.onnx ;
+                    la baseline CycleGAN est models/cyclegan-hayao.onnx)
   - entrée        : float32, forme (1, 3, H, W), RGB, valeurs dans [-1, 1]
   - sortie        : float32, forme (1, 3, H, W), RGB, valeurs dans [-1, 1]
   - H et W        : dynamiques, multiples de 32
@@ -16,6 +17,8 @@ Curseurs de l'interface (défi « interpolation » de l'axe 2) :
                 nouveau générateur, situé sur le segment qui relie les deux dans l'espace
                 des paramètres. Le générateur étant feed-forward (pas d'espace latent z),
                 c'est l'équivalent le plus direct d'une interpolation latente.
+                La baseline CycleGAN (générateur ResNet, autre architecture) n'y
+                participe pas : avec ce style, mix est ignoré.
   - intensity : dosage du style dans l'espace image : photo + intensity * (anime - photo).
                 1 = sortie du modèle ; < 1 atténue ; > 1 accentue le style.
 """
@@ -43,7 +46,22 @@ MIX_STEPS = 10  # mix arrondi au dixième : au plus 11 générateurs interpolés
 STYLE_INFO = {
     Style.hayao: ("Hayao", "Style Miyazaki : couleurs douces et chaudes"),
     Style.shinkai: ("Shinkai", "Style Makoto Shinkai : ciels et lumières saturés"),
+    Style.cyclegan: (
+        "CycleGAN Hayao (baseline)",
+        "Baseline CycleGAN : aplats et contours plus marqués, moins de détails",
+    ),
 }
+
+# Nom du fichier ONNX quand il diffère de <style>.onnx.
+MODEL_FILES = {Style.cyclegan: "cyclegan-hayao.onnx"}
+
+# Styles dont les générateurs partagent la même architecture : seuls eux peuvent être mélangés.
+MIXABLE_STYLES = (Style.hayao, Style.shinkai)
+
+# Plus grand côté envoyé au modèle, par style. CycleGAN a été entraîné en 128x128 :
+# en 256 px, ses aplats et contours restent nets et l'inférence est ~4x plus rapide qu'en 512
+# (au-delà, le rendu ajoute du détail photo mais perd le côté dessiné).
+STYLE_MAX_SIDE = {Style.cyclegan: int(os.getenv("CYCLEGAN_MAX_SIDE", "256"))}
 
 
 class InvalidImageError(ValueError):
@@ -90,7 +108,7 @@ def dummy_stylize(image: Image.Image, style: Style) -> Image.Image:
     """Modèle factice : aplats de couleur + contours sombres, teinte selon le style."""
     smooth = image.filter(ImageFilter.MedianFilter(5))
     flat = ImageOps.posterize(smooth, 4)
-    if style == Style.hayao:
+    if style in (Style.hayao, Style.cyclegan):
         flat = ImageEnhance.Color(flat).enhance(1.25)
         gains = (1.06, 1.02, 0.92)
     else:
@@ -168,7 +186,7 @@ class StyleTransferEngine:
         self.mixed_sessions = {}
         self.ready = False
         for style in Style:
-            path = self.models_dir / f"{style.value}.onnx"
+            path = self.models_dir / MODEL_FILES.get(style, f"{style.value}.onnx")
             if not path.is_file():
                 continue
             try:
@@ -192,8 +210,12 @@ class StyleTransferEngine:
 
     @property
     def can_mix(self) -> bool:
-        """Le mélange des poids exige les deux générateurs entraînés."""
-        return all(style in self.sessions for style in Style)
+        """Le mélange des poids exige les générateurs Hayao et Shinkai entraînés."""
+        return all(style in self.sessions for style in MIXABLE_STYLES)
+
+    def applies_mix(self, style: Style, mix: float | None) -> bool:
+        """True si mix est réellement appliqué (jamais pour la baseline CycleGAN)."""
+        return mix is not None and self.can_mix and style in MIXABLE_STYLES
 
     def _mixed_session(self, mix: float):
         """Générateur interpolé Hayao -> Shinkai, mis en cache par dixième de mix."""
@@ -220,14 +242,15 @@ class StyleTransferEngine:
     ) -> tuple[Image.Image, float]:
         """Retourne l'image stylisée et la latence d'inférence en millisecondes.
 
-        mix (0 = Hayao, 1 = Shinkai) remplace le style s'il est donné et que les deux
-        modèles ONNX sont chargés ; sinon le style choisi est utilisé tel quel.
+        mix (0 = Hayao, 1 = Shinkai) remplace le style s'il est donné, que les deux
+        modèles ONNX sont chargés et que le style est Hayao ou Shinkai ; sinon le style
+        choisi est utilisé tel quel.
         """
         if not self.ready:
             raise ModelNotReadyError("Modèle non instancié.")
-        resized = resize_for_model(image)
+        resized = resize_for_model(image, STYLE_MAX_SIDE.get(style, MAX_SIDE))
         start = time.perf_counter()
-        if mix is not None and self.can_mix:
+        if self.applies_mix(style, mix):
             session = self._mixed_session(mix)
         else:
             session = self.sessions.get(style)

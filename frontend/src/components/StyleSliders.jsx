@@ -3,8 +3,17 @@
  *  - mix       : mélange des poids des générateurs Hayao -> Shinkai (0 à 1), calculé par l'API ;
  *  - intensity : dosage du style, de la photo (0) au style accentué (2).
  * Les valeurs sont envoyées à l'API quand on relâche le curseur, pas à chaque pixel.
+ * La baseline CycleGAN (autre architecture) ne se mélange pas : on l'indique sous le curseur.
  */
-export default function StyleSliders({ canMix, mixEnabled, mix, intensity, onChange, onCommit }) {
+export default function StyleSliders({
+  canMix,
+  mixEnabled,
+  mix,
+  intensity,
+  cycleGanSelected,
+  onChange,
+  onCommit,
+}) {
   const commit = () => onCommit();
 
   return (
@@ -43,6 +52,12 @@ export default function StyleSliders({ canMix, mixEnabled, mix, intensity, onCha
         {!canMix && (
           <p className="mt-1 text-xs text-ink/50">
             Disponible quand les deux générateurs ONNX sont chargés.
+          </p>
+        )}
+        {canMix && cycleGanSelected && (
+          <p className="mt-1 text-xs text-ink/50">
+            {"Le mélange ne concerne que Hayao et Shinkai (même architecture) : CycleGAN n'y " +
+              "participe pas. L'activer repasse sur Hayao."}
           </p>
         )}
       </div>

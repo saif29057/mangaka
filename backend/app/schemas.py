@@ -11,6 +11,7 @@ class Style(str, Enum):
 
     hayao = "hayao"
     shinkai = "shinkai"
+    cyclegan = "cyclegan"  # baseline CycleGAN Hayao (models/cyclegan-hayao.onnx)
 
 
 class StrictModel(BaseModel):
@@ -41,7 +42,7 @@ class ModelMetadata(StrictModel):
     styles: list[StyleInfo]
     can_mix: bool = Field(
         default=False,
-        description="True si les deux générateurs ONNX sont chargés (curseur Hayao ↔ Shinkai)",
+        description="True si les générateurs ONNX Hayao et Shinkai sont chargés (mélange)",
     )
 
 

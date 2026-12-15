@@ -18,7 +18,10 @@ import {
 const FALLBACK_STYLES = [
   { name: "hayao", label: "Hayao", description: "Style Miyazaki", engine: "dummy" },
   { name: "shinkai", label: "Shinkai", description: "Style Makoto Shinkai", engine: "dummy" },
+  { name: "cyclegan", label: "CycleGAN Hayao (baseline)", description: "Baseline", engine: "dummy" },
 ];
+// Seuls Hayao et Shinkai ont la même architecture : CycleGAN ne participe pas au mélange.
+const MIXABLE_STYLES = ["hayao", "shinkai"];
 const HEALTH_POLL_MS = 5000;
 
 /** Réglages de l'interface -> paramètres de l'API (mix seulement si le curseur est actif). */
@@ -126,6 +129,12 @@ export default function App() {
 
   const handleStyle = (name) => updateSettings({ style: name, mixEnabled: false }, true);
 
+  // Activer le mélange depuis CycleGAN repasse sur Hayao : le mix ne concerne que Hayao/Shinkai.
+  const handleSliders = (patch, rerunNow) => {
+    const leaveCycleGan = patch.mixEnabled && !MIXABLE_STYLES.includes(settingsRef.current.style);
+    updateSettings(leaveCycleGan ? { ...patch, style: "hayao" } : patch, rerunNow);
+  };
+
   const downloadComparison = async () => {
     try {
       const url = await predictVisualize(source.blob, apiOptions(settings));
@@ -208,7 +217,8 @@ export default function App() {
               mixEnabled={settings.mixEnabled}
               mix={settings.mix}
               intensity={settings.intensity}
-              onChange={updateSettings}
+              cycleGanSelected={!settings.mixEnabled && !MIXABLE_STYLES.includes(style)}
+              onChange={handleSliders}
               onCommit={rerun}
             />
           </div>
