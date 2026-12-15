@@ -34,8 +34,26 @@ jobs:
 
       - name: Build des images (tag = commit + latest)
         run: |
-          docker build -t "$REGISTRY/mangaka-backend:$SHA" -t "$REGISTRY/mangaka-backend:latest" backend
-          docker build -t "$REGISTRY/mangaka-frontend:$SHA" -t "$REGISTRY/mangaka-frontend:latest" frontend
+          # Le label source relie le paquet GHCR au dépôt (droit d'écriture via GITHUB_TOKEN).
+          SOURCE="org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
+          for app in backend frontend; do
+            docker build --label "$SOURCE" -t "$REGISTRY/mangaka-$app:$SHA" \
+              -t "$REGISTRY/mangaka-$app:latest" "$app"
+          done
+
+      - name: Smoke test de l'image (avant publication)
+        run: |
+          # Sans modèles montés, l'API démarre en mode factice : on vérifie le service, pas le modèle.
+          docker run -d --name smoke -p 8000:8000 "$REGISTRY/mangaka-backend:$SHA"
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then
+              echo; echo "Smoke test OK : l'image $SHA démarre et répond"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs smoke
+          exit 1
 
       - name: Publication sur GHCR
         run: |
@@ -43,19 +61,3 @@ jobs:
             docker push "$REGISTRY/$image:$SHA"
             docker push "$REGISTRY/$image:latest"
           done
-
-      - name: Smoke test de l'image publiée
-        run: |
-          docker rmi "$REGISTRY/mangaka-backend:$SHA"
-          docker pull "$REGISTRY/mangaka-backend:$SHA"
-          # Sans modèles montés, l'API démarre en mode factice : on vérifie le service, pas le modèle.
-          docker run -d --name smoke -p 8000:8000 "$REGISTRY/mangaka-backend:$SHA"
-          for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8000/health; then
-              echo; echo "Smoke test OK : image $SHA publiée et fonctionnelle"
-              exit 0
-            fi
-            sleep 2
-          done
-          docker logs smoke
-          exit 1
