@@ -269,6 +269,25 @@ def test_predict_ignores_mix_for_cyclegan(client, monkeypatch):
     assert response.json()["mix"] is None
 
 
+def test_metrics_exposes_prometheus_counters(client):
+    files = {"file": ("photo.jpg", make_image_bytes(), "image/jpeg")}
+    client.post("/predict", files=files, data={"style": "shinkai"})
+    client.post("/predict", files={"file": ("x.txt", b"pas une image", "text/plain")})
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    body = response.text
+    # Ordre des labels et moteur (onnx ou dummy, selon que models/ est présent) variables.
+    assert any(
+        line.startswith("mangaka_predictions_total{")
+        and 'style="shinkai"' in line
+        and 'status="ok"' in line
+        for line in body.splitlines()
+    )
+    assert "mangaka_inference_latency_seconds_bucket" in body
+    assert 'mangaka_http_errors_total{code="400"}' in body
+
+
 def test_predict_accepts_sliders(client):
     files = {"file": ("photo.jpg", make_image_bytes(), "image/jpeg")}
     response = client.post("/predict", files=files, data={"mix": "0.5", "intensity": "1.5"})

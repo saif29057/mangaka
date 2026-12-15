@@ -1,0 +1,61 @@
+# Continuous Delivery : après une CI verte sur develop ou main, on construit les images
+# Docker, on les publie sur GitHub Container Registry (GHCR), puis on vérifie que l'image
+# publiée démarre et répond sur /health (smoke test).
+name: CD - publication des images
+
+on:
+  workflow_run:
+    workflows: ["CI - lint et tests"]
+    types: [completed]
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    # Seulement si la CI a réussi (ou lancement manuel).
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+
+      - name: Nom du registre (GHCR exige des minuscules)
+        run: echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      - name: Connexion à GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build des images (tag = commit + latest)
+        run: |
+          docker build -t "$REGISTRY/mangaka-backend:$SHA" -t "$REGISTRY/mangaka-backend:latest" backend
+          docker build -t "$REGISTRY/mangaka-frontend:$SHA" -t "$REGISTRY/mangaka-frontend:latest" frontend
+
+      - name: Publication sur GHCR
+        run: |
+          for image in mangaka-backend mangaka-frontend; do
+            docker push "$REGISTRY/$image:$SHA"
+            docker push "$REGISTRY/$image:latest"
+          done
+
+      - name: Smoke test de l'image publiée
+        run: |
+          docker rmi "$REGISTRY/mangaka-backend:$SHA"
+          docker pull "$REGISTRY/mangaka-backend:$SHA"
+          # Sans modèles montés, l'API démarre en mode factice : on vérifie le service, pas le modèle.
+          docker run -d --name smoke -p 8000:8000 "$REGISTRY/mangaka-backend:$SHA"
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health; then
+              echo; echo "Smoke test OK : image $SHA publiée et fonctionnelle"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs smoke
+          exit 1

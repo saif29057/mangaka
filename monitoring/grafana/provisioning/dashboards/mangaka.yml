@@ -1,0 +1,8 @@
+# Charge les tableaux de bord JSON du dossier /var/lib/grafana/dashboards.
+apiVersion: 1
+providers:
+  - name: mangaka
+    folder: Mangaka
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

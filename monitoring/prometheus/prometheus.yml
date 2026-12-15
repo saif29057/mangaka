@@ -1,0 +1,10 @@
+# Prometheus : collecte les métriques de l'API toutes les 5 s (affichées dans Grafana).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: mangaka-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["backend:8000"]
